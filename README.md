@@ -1,6 +1,9 @@
 # <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/app/src/main/ic_launcher-playstore.png" width="48" valign="middle"> Muzix X
 
 
+> [!TIP]
+> Update Comming after 20th December. currently busy in some stuff
+
 An elegant, high-performance Android music streaming and local playback application built entirely with Jetpack Compose and Material 3 design principles.
 
 [![Github All Releases](https://img.shields.io/github/downloads/sumit282698/Muzix_X/total.svg?style=flat-square)](https://github.com/sumitx5/Muzix_X/releases)
