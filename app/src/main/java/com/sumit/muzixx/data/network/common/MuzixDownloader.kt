@@ -1,10 +1,10 @@
-package com.sumit.muzixx.data.network
+package com.sumit.muzixx.data.network.common
 
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
-import okhttp3.OkHttpClient
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
 class MuzixDownloader private constructor(private val client: OkHttpClient) : Downloader() {
@@ -19,7 +19,7 @@ class MuzixDownloader private constructor(private val client: OkHttpClient) : Do
             }
         }
 
-        // 🚀 SAFELY EXPOSED FOR INTERNAL NEWPIPE COMPONENT ENGINE ACCESS
+        // SAFELY EXPOSED FOR INTERNAL NEWPIPE COMPONENT ENGINE ACCESS
         fun getInstance(): MuzixDownloader {
             return instance ?: throw IllegalStateException("MuzixDownloader must be initialized first via init(client)")
         }
@@ -56,7 +56,7 @@ class MuzixDownloader private constructor(private val client: OkHttpClient) : Do
         val responseMessage = okHttpResponse.message
         val responseHeaders = okHttpResponse.headers.toMultimap()
 
-        // 🎯 FIX: Read stream lines cleanly without loading full byte segments into memory strings at once
+        // FIX: Read stream lines cleanly without loading full byte segments into memory strings at once
         val isHtmlOrJson = okHttpResponse.header("Content-Type")?.contains("stream") == false
         val responseBody = if (isHtmlOrJson) {
             okHttpResponse.body?.string() ?: ""

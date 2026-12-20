@@ -1,4 +1,4 @@
-package com.sumit.muzixx.data.network
+package com.sumit.muzixx.data.network.spotify
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -26,48 +26,53 @@ class SpotifyImporter(private val client: OkHttpClient = OkHttpClient()) {
         private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
     }
 
-    suspend fun fetchPlaylistTracks(url: String): SpotifyImportResult = withContext(Dispatchers.IO) {
-        val emptyResult = SpotifyImportResult(playlistName = "Imported Playlist", tracks = emptyList())
-        val playlistId = extractPlaylistId(url) ?: return@withContext emptyResult
-        val embedUrl = "https://open.spotify.com/embed/playlist/$playlistId"
+    suspend fun fetchPlaylistTracks(url: String): SpotifyImportResult =
+        withContext(Dispatchers.IO) {
+            val emptyResult =
+                SpotifyImportResult(playlistName = "Imported Playlist", tracks = emptyList())
+            val playlistId = extractPlaylistId(url) ?: return@withContext emptyResult
+            val embedUrl = "https://open.spotify.com/embed/playlist/$playlistId"
 
-        val request = Request.Builder()
-            .url(embedUrl)
-            .header("User-Agent", USER_AGENT)
-            .header("Accept-Language", "en-US,en;q=0.9")
-            .build()
+            val request = Request.Builder()
+                .url(embedUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .build()
 
-        try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyResult
-                val html = response.body?.string() ?: return@withContext emptyResult
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext emptyResult
+                    val html = response.body?.string() ?: return@withContext emptyResult
 
-                val jsonString = extractScriptContent(html, "__NEXT_DATA__")
-                    ?: extractScriptContent(html, "session")
-                    ?: extractGenericJson(html)
-                    ?: return@withContext emptyResult
+                    val jsonString = extractScriptContent(html, "__NEXT_DATA__")
+                        ?: extractScriptContent(html, "session")
+                        ?: extractGenericJson(html)
+                        ?: return@withContext emptyResult
 
-                val initialResult = parsePlaylistFromJson(jsonString)
-                val totalDeclaredTracks = extractTotalCount(jsonString)
-                val accessToken = extractAccessToken(jsonString)
+                    val initialResult = parsePlaylistFromJson(jsonString)
+                    val totalDeclaredTracks = extractTotalCount(jsonString)
+                    val accessToken = extractAccessToken(jsonString)
 
-                if (accessToken != null && totalDeclaredTracks > initialResult.tracks.size) {
-                    val extendedTracks = fetchRemainingTracks(
-                        playlistId = playlistId,
-                        token = accessToken,
-                        initialTracks = initialResult.tracks,
-                        maxLimit = MAX_IMPORT_LIMIT
-                    )
-                    return@withContext SpotifyImportResult(initialResult.playlistName, extendedTracks)
+                    if (accessToken != null && totalDeclaredTracks > initialResult.tracks.size) {
+                        val extendedTracks = fetchRemainingTracks(
+                            playlistId = playlistId,
+                            token = accessToken,
+                            initialTracks = initialResult.tracks,
+                            maxLimit = MAX_IMPORT_LIMIT
+                        )
+                        return@withContext SpotifyImportResult(
+                            initialResult.playlistName,
+                            extendedTracks
+                        )
+                    }
+
+                    return@withContext initialResult
                 }
-
-                return@withContext initialResult
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to import Spotify playlist", e)
+                emptyResult
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to import Spotify playlist", e)
-            emptyResult
         }
-    }
 
     private fun extractPlaylistId(url: String): String? {
         val pattern = Pattern.compile("playlist[/:]([a-zA-Z0-9]+)")

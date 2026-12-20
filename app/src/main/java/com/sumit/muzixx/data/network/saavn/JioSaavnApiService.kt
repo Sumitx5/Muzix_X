@@ -1,4 +1,4 @@
-package com.sumit.muzixx.data.network
+package com.sumit.muzixx.data.network.saavn
 
 import com.sumit.muzixx.data.model.SaavnDirectSongResponse
 import com.sumit.muzixx.data.model.SaavnPlaylistResponse

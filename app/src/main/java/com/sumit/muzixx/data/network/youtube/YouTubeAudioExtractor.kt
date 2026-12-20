@@ -1,7 +1,8 @@
-package com.sumit.muzixx.data.network
+package com.sumit.muzixx.data.network.youtube
 
 import android.util.Log
 import com.sumit.muzixx.data.model.Song
+import com.sumit.muzixx.data.songdata.resolveSongArt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +11,7 @@ import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
@@ -84,7 +86,11 @@ class YouTubeAudioExtractor {
                 }
 
                 if (!targetStreamUrl.isNullOrBlank()) {
-                    val artworkUrl = "https://img.youtube.com/vi/$sanitizedId/hqdefault.jpg"
+                    val artworkUrl = resolveSongArt(
+                        rawArtUri = null,
+                        songId = sanitizedId,
+                        type = "yt"
+                    ) ?: ""
 
                     preloadedStreamCache[sanitizedId] = PreloadedData(
                         title = info.name ?: "Unknown Track",
@@ -140,7 +146,10 @@ class YouTubeAudioExtractor {
     ): Song? = withContext(Dispatchers.IO) {
         try {
             val sanitizedInput = sanitizeId(videoIdOrQuery)
-            Log.d(TAG, "[PLAYER REQUEST] Fetch incoming for ID/Query: $sanitizedInput (Quality: $qualityPref)")
+            Log.d(
+                TAG,
+                "[PLAYER REQUEST] Fetch incoming for ID/Query: $sanitizedInput (Quality: $qualityPref)"
+            )
 
             val finalVideoId = if (sanitizedInput.length == 11 && !sanitizedInput.contains(" ")) {
                 sanitizedInput
@@ -154,11 +163,16 @@ class YouTubeAudioExtractor {
             val cachedData = preloadedStreamCache[finalVideoId]
 
             if (cachedData != null) {
-                Log.d(TAG, "[CACHE HIT] Playing from cache for: $finalVideoId (Cached Quality: ${cachedData.quality}, Requested: $qualityPref)")
+                Log.d(
+                    TAG,
+                    "[CACHE HIT] Playing from cache for: $finalVideoId (Cached Quality: ${cachedData.quality}, Requested: $qualityPref)"
+                )
                 return@withContext Song(
                     id = "yt_$finalVideoId",
-                    title = if (cachedData.title != "Unknown Track") cachedData.title else (originalTitle ?: "YouTube Song"),
-                    artist = if (cachedData.artist != "Unknown Artist") cachedData.artist else (originalArtist ?: "YouTube Artist"),
+                    title = if (cachedData.title != "Unknown Track") cachedData.title else (originalTitle
+                        ?: "YouTube Song"),
+                    artist = if (cachedData.artist != "Unknown Artist") cachedData.artist else (originalArtist
+                        ?: "YouTube Artist"),
                     uri = cachedData.streamUrl,
                     artUri = cachedData.artworkUrl,
                     duration = cachedData.durationMs,
@@ -183,7 +197,8 @@ class YouTubeAudioExtractor {
 
             if (targetStreamUrl.isNullOrBlank()) return@withContext null
 
-            val artworkUrl = "https://img.youtube.com/vi/$finalVideoId/hqdefault.jpg"
+            val artworkUrl =
+                resolveSongArt(rawArtUri = null, songId = finalVideoId, type = "yt") ?: ""
 
             return@withContext Song(
                 id = "yt_$finalVideoId",
@@ -213,39 +228,46 @@ class YouTubeAudioExtractor {
         }
     }
 
-    suspend fun getRelatedSongsFromVideoId(videoId: String): List<Song> = withContext(Dispatchers.IO) {
-        try {
-            val sanitizedId = sanitizeId(videoId)
-            val url = "https://www.youtube.com/watch?v=$sanitizedId"
-            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
-            val relatedItems = info.relatedItems ?: return@withContext emptyList()
+    suspend fun getRelatedSongsFromVideoId(videoId: String): List<Song> =
+        withContext(Dispatchers.IO) {
+            try {
+                val sanitizedId = sanitizeId(videoId)
+                val url = "https://www.youtube.com/watch?v=$sanitizedId"
+                val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+                val relatedItems = info.relatedItems ?: return@withContext emptyList()
 
-            return@withContext relatedItems
-                .asSequence()
-                .filter { it.url != null && it is org.schabi.newpipe.extractor.stream.StreamInfoItem }
-                .map { it as org.schabi.newpipe.extractor.stream.StreamInfoItem }
-                .filter { it.duration in 60..600 }
-                .filter { !isNonMusicContent(it.name ?: "", it.uploaderName ?: "") }
-                .map { item ->
-                    val extractedId = item.url?.substringAfter("v=")?.substringBefore("&") ?: ""
-                    val finalId = if (extractedId.isNotBlank()) "yt_$extractedId" else item.name ?: ""
-                    val artworkUrl = if (extractedId.isNotBlank()) "https://img.youtube.com/vi/$extractedId/hqdefault.jpg" else ""
+                return@withContext relatedItems
+                    .asSequence()
+                    .filter { it.url != null && it is StreamInfoItem }
+                    .map { it as StreamInfoItem }
+                    .filter { it.duration in 60..600 }
+                    .filter { !isNonMusicContent(it.name ?: "", it.uploaderName ?: "") }
+                    .map { item ->
+                        val extractedId = item.url?.substringAfter("v=")?.substringBefore("&") ?: ""
+                        val finalId =
+                            if (extractedId.isNotBlank()) "yt_$extractedId" else item.name ?: ""
+                        val artworkUrl = if (extractedId.isNotBlank()) {
+                            resolveSongArt(rawArtUri = null, songId = extractedId, type = "yt")
+                                ?: ""
+                        } else {
+                            ""
+                        }
 
-                    Song(
-                        id = finalId,
-                        title = item.name ?: "Unknown Track",
-                        artist = item.uploaderName ?: "Unknown Artist",
-                        uri = "",
-                        artUri = artworkUrl,
-                        duration = item.duration * 1000L,
-                        isStreaming = true,
-                        folderName = "YouTube Recommendation",
-                        type = "yt"
-                    )
-                }
-                .toList()
-        } catch (_: Exception) {
-            emptyList()
+                        Song(
+                            id = finalId,
+                            title = item.name ?: "Unknown Track",
+                            artist = item.uploaderName ?: "Unknown Artist",
+                            uri = "",
+                            artUri = artworkUrl,
+                            duration = item.duration * 1000L,
+                            isStreaming = true,
+                            folderName = "YouTube Recommendation",
+                            type = "yt"
+                        )
+                    }
+                    .toList()
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
-    }
 }

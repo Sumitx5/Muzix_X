@@ -1,4 +1,4 @@
-package com.sumit.muzixx.data.network
+package com.sumit.muzixx.data.network.lyrics
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers

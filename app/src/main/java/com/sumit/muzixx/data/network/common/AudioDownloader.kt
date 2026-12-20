@@ -1,4 +1,4 @@
-package com.sumit.muzixx.data.network
+package com.sumit.muzixx.data.network.common
 
 import android.content.Context
 import android.media.MediaScannerConnection
@@ -7,7 +7,7 @@ import android.util.Log
 import android.widget.Toast
 import com.sumit.muzixx.data.model.Song
 import com.sumit.muzixx.data.repository.SettingsRepository
-import com.sumit.muzixx.utils.NetworkUtils.isWifiConnected
+import com.sumit.muzixx.utils.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -38,7 +38,7 @@ object AudioDownloader {
             synchronized(this) {
                 if (!isNewPipeInitialized) {
                     try {
-                        NewPipe.init(DownloaderImpl.getInstance(client))
+                        NewPipe.init(MuzixDownloader.init(client))
                         isNewPipeInitialized = true
                     } catch (e: Exception) {
                         Log.e(TAG, "NewPipe initialization error", e)
@@ -53,7 +53,7 @@ object AudioDownloader {
 
         withContext(Dispatchers.IO) {
             try {
-                if (settings.downloadWifiOnly && !isWifiConnected(appContext)) {
+                if (settings.downloadWifiOnly && !NetworkUtils.isWifiConnected(appContext)) {
                     showToast(appContext, "Download blocked: Wi-Fi connection required.")
                     return@withContext
                 }
@@ -72,21 +72,28 @@ object AudioDownloader {
                     val videoUrl = "https://www.youtube.com/watch?v=$videoId"
 
                     val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
-                    val bestAudioStream: AudioStream? = streamInfo.audioStreams.maxByOrNull { it.bitrate }
+                    val bestAudioStream: AudioStream? =
+                        streamInfo.audioStreams.maxByOrNull { it.bitrate }
 
                     if (bestAudioStream != null) {
                         downloadUrl = bestAudioStream.url
                         val formatName = (bestAudioStream.format?.name ?: "").lowercase()
 
                         when {
-                            formatName.contains("m4a") || formatName.contains("mp4") || formatName.contains("aac") -> {
+                            formatName.contains("m4a") || formatName.contains("mp4") || formatName.contains(
+                                "aac"
+                            ) -> {
                                 fileExtension = "m4a"
                                 mimeType = "audio/mp4"
                             }
-                            formatName.contains("webm") || formatName.contains("opus") || formatName.contains("ogg") -> {
+
+                            formatName.contains("webm") || formatName.contains("opus") || formatName.contains(
+                                "ogg"
+                            ) -> {
                                 fileExtension = "opus"
                                 mimeType = "audio/ogg"
                             }
+
                             else -> {
                                 fileExtension = "m4a"
                                 mimeType = "audio/mp4"
@@ -105,7 +112,8 @@ object AudioDownloader {
                 showToast(appContext, "Downloading: ${song.title}")
 
                 // Save directly to the public Music directory (/storage/emulated/0/Music/MuzixX)
-                val publicMusicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+                val publicMusicDir =
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
                 val appFolder = File(publicMusicDir, "MuzixX").apply { mkdirs() }
 
                 val safeTitle = song.title
@@ -121,7 +129,10 @@ object AudioDownloader {
 
                 val requestBuilder = Request.Builder()
                     .url(downloadUrl)
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    )
 
                 if (isYouTube) {
                     requestBuilder.header("Referer", "https://www.youtube.com/")
@@ -164,7 +175,10 @@ object AudioDownloader {
                 showToast(appContext, "Saved to Music/MuzixX!")
             } catch (e: Exception) {
                 Log.e(TAG, "Download error for ${song.title}", e)
-                showToast(appContext, "Download failed: ${e.localizedMessage ?: e.javaClass.simpleName}")
+                showToast(
+                    appContext,
+                    "Download failed: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                )
             }
         }
     }
