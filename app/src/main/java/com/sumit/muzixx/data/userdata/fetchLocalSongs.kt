@@ -1,11 +1,11 @@
-package com.sumit.muzixx.data
+package com.sumit.muzixx.data.userdata
 
 import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
-import java.io.File
 import androidx.core.net.toUri
 import com.sumit.muzixx.data.model.Song
+import java.io.File
 
 fun fetchLocalSongs(context: Context): List<Song> {
     val songList = mutableListOf<Song>()
