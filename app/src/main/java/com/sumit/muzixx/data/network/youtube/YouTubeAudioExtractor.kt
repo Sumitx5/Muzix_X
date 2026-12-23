@@ -3,7 +3,9 @@ package com.sumit.muzixx.data.network.youtube
 import android.util.Log
 import com.sumit.muzixx.data.model.Song
 import com.sumit.muzixx.data.songdata.resolveSongArt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -19,9 +21,12 @@ import kotlin.math.abs
 class YouTubeAudioExtractor {
     companion object {
         private const val TAG = "YTExtractor"
+        private const val CACHE_TTL_MS = 4 * 60 * 60 * 1000L
     }
+
     private val searchBridge = YouTubeMusicScraper()
     private val preloadedStreamCache = ConcurrentHashMap<String, PreloadedData>()
+    private val inFlightRequests = ConcurrentHashMap<String, Deferred<PreloadedData?>>()
     private val preloadScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     data class PreloadedData(
@@ -30,12 +35,13 @@ class YouTubeAudioExtractor {
         val streamUrl: String,
         val artworkUrl: String,
         val durationMs: Long,
-        val quality: String
-    )
-
-    private fun sanitizeId(id: String): String {
-        return id.replace("yt_", "").trim()
+        val quality: String,
+        val cachedAtMs: Long = System.currentTimeMillis()
+    ) {
+        fun isExpired(): Boolean = (System.currentTimeMillis() - cachedAtMs) > CACHE_TTL_MS
     }
+
+    private fun sanitizeId(id: String): String = id.replace("yt_", "").trim()
 
     private fun selectAudioStream(audioStreams: List<AudioStream>?, qualityPref: String): String? {
         if (audioStreams.isNullOrEmpty()) return null
@@ -43,20 +49,91 @@ class YouTubeAudioExtractor {
         val validStreams = audioStreams.filter { !it.url.isNullOrBlank() }
         if (validStreams.isEmpty()) return null
 
+        val m4aStreams = validStreams.filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
+        val pool = m4aStreams.ifEmpty { validStreams }
+
         val normalizedPref = qualityPref.lowercase()
 
         return when {
             normalizedPref.contains("320") || normalizedPref.contains("high") -> {
-                validStreams.maxByOrNull { it.bitrate }?.url
+                pool.maxByOrNull { it.bitrate }?.url
             }
             normalizedPref.contains("96") || normalizedPref.contains("low") -> {
-                validStreams.filter { it.bitrate >= 32000 }.minByOrNull { it.bitrate }?.url
-                    ?: validStreams.minByOrNull { it.bitrate }?.url
+                pool.filter { it.bitrate >= 32000 }.minByOrNull { it.bitrate }?.url
+                    ?: pool.minByOrNull { it.bitrate }?.url
             }
             else -> {
                 val targetBitrate = 128000
-                validStreams.minByOrNull { abs(it.bitrate - targetBitrate) }?.url
+                pool.minByOrNull { abs(it.bitrate - targetBitrate) }?.url
             }
+        }
+    }
+
+    private suspend fun fetchOrAwaitExtraction(
+        sanitizedId: String,
+        qualityPref: String
+    ): PreloadedData? {
+        val cached = preloadedStreamCache[sanitizedId]
+        if (cached != null && !cached.isExpired() && cached.quality == qualityPref) {
+            Log.d(TAG, "[CACHE HIT] Using cached stream for: $sanitizedId ($qualityPref)")
+            return cached
+        }
+
+        val existingJob = inFlightRequests[sanitizedId]
+        if (existingJob != null) {
+            Log.d(TAG, "[DEDUP] Waiting on in-flight extraction for: $sanitizedId")
+            return existingJob.await()
+        }
+
+        val deferred = CompletableDeferred<PreloadedData?>()
+        val raced = inFlightRequests.putIfAbsent(sanitizedId, deferred)
+        if (raced != null) {
+            return raced.await()
+        }
+
+        return try {
+            Log.w(TAG, "[CACHE MISS] Fetching live extraction for ID: $sanitizedId")
+            val url = "https://www.youtube.com/watch?v=$sanitizedId"
+            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+
+            var targetStreamUrl = selectAudioStream(info.audioStreams, qualityPref)
+            if (targetStreamUrl.isNullOrBlank()) {
+                targetStreamUrl = info.videoStreams
+                    ?.filter { !it.url.isNullOrBlank() }
+                    ?.minByOrNull { it.bitrate }
+                    ?.url
+            }
+
+            if (targetStreamUrl.isNullOrBlank()) {
+                Log.e(TAG, "[EXTRACT FAILED] No valid stream URL for: $sanitizedId")
+                deferred.complete(null)
+                return null
+            }
+
+            val artworkUrl = resolveSongArt(
+                rawArtUri = null,
+                songId = sanitizedId,
+                type = "yt"
+            ) ?: ""
+
+            val data = PreloadedData(
+                title = info.name ?: "Unknown Track",
+                artist = info.uploaderName ?: "Unknown Artist",
+                streamUrl = targetStreamUrl,
+                artworkUrl = artworkUrl,
+                durationMs = info.duration * 1000L,
+                quality = qualityPref
+            )
+
+            preloadedStreamCache[sanitizedId] = data
+            deferred.complete(data)
+            data
+        } catch (e: Exception) {
+            Log.e(TAG, "[EXTRACT ERROR] Failed fetch for $sanitizedId: ${e.message}")
+            deferred.complete(null)
+            null
+        } finally {
+            inFlightRequests.remove(sanitizedId)
         }
     }
 
@@ -65,48 +142,12 @@ class YouTubeAudioExtractor {
         if (sanitizedId.isBlank()) return
 
         val cached = preloadedStreamCache[sanitizedId]
-        if (cached != null) {
-            Log.d(TAG, "ID $sanitizedId already cached in memory. Skipping preload.")
+        if (cached != null && !cached.isExpired()) {
             return
         }
 
         preloadScope.launch {
-            try {
-                Log.d(TAG, "[PRELOAD START] Requesting network scrape for: $sanitizedId (Quality: $qualityPref)")
-                val url = "https://www.youtube.com/watch?v=$sanitizedId"
-                val info = StreamInfo.getInfo(ServiceList.YouTube, url)
-
-                var targetStreamUrl = selectAudioStream(info.audioStreams, qualityPref)
-
-                if (targetStreamUrl.isNullOrBlank()) {
-                    targetStreamUrl = info.videoStreams
-                        ?.filter { !it.url.isNullOrBlank() }
-                        ?.minByOrNull { it.bitrate }
-                        ?.url
-                }
-
-                if (!targetStreamUrl.isNullOrBlank()) {
-                    val artworkUrl = resolveSongArt(
-                        rawArtUri = null,
-                        songId = sanitizedId,
-                        type = "yt"
-                    ) ?: ""
-
-                    preloadedStreamCache[sanitizedId] = PreloadedData(
-                        title = info.name ?: "Unknown Track",
-                        artist = info.uploaderName ?: "Unknown Artist",
-                        streamUrl = targetStreamUrl,
-                        artworkUrl = artworkUrl,
-                        durationMs = info.duration * 1000L,
-                        quality = qualityPref
-                    )
-                    Log.d(TAG, "[PRELOAD SUCCESS] Cache filled for ID: $sanitizedId")
-                } else {
-                    Log.e(TAG, "[PRELOAD FAILED] No stream found for: $sanitizedId")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "[PRELOAD ERROR] Failed background fetch for video $sanitizedId: ${e.message}")
-            }
+            fetchOrAwaitExtraction(sanitizedId, qualityPref)
         }
     }
 
@@ -146,10 +187,7 @@ class YouTubeAudioExtractor {
     ): Song? = withContext(Dispatchers.IO) {
         try {
             val sanitizedInput = sanitizeId(videoIdOrQuery)
-            Log.d(
-                TAG,
-                "[PLAYER REQUEST] Fetch incoming for ID/Query: $sanitizedInput (Quality: $qualityPref)"
-            )
+            Log.d(TAG, "[PLAYER REQUEST] Fetch incoming for ID/Query: $sanitizedInput (Quality: $qualityPref)")
 
             val finalVideoId = if (sanitizedInput.length == 11 && !sanitizedInput.contains(" ")) {
                 sanitizedInput
@@ -160,53 +198,15 @@ class YouTubeAudioExtractor {
                 topMatch
             }
 
-            val cachedData = preloadedStreamCache[finalVideoId]
-
-            if (cachedData != null) {
-                Log.d(
-                    TAG,
-                    "[CACHE HIT] Playing from cache for: $finalVideoId (Cached Quality: ${cachedData.quality}, Requested: $qualityPref)"
-                )
-                return@withContext Song(
-                    id = "yt_$finalVideoId",
-                    title = if (cachedData.title != "Unknown Track") cachedData.title else (originalTitle
-                        ?: "YouTube Song"),
-                    artist = if (cachedData.artist != "Unknown Artist") cachedData.artist else (originalArtist
-                        ?: "YouTube Artist"),
-                    uri = cachedData.streamUrl,
-                    artUri = cachedData.artworkUrl,
-                    duration = cachedData.durationMs,
-                    isStreaming = true,
-                    folderName = "YouTube Stream",
-                    type = "yt"
-                )
-            }
-
-            Log.w(TAG, "[CACHE MISS] Fetching live extraction for ID: $finalVideoId")
-            val url = "https://www.youtube.com/watch?v=$finalVideoId"
-            val info = StreamInfo.getInfo(ServiceList.YouTube, url)
-
-            var targetStreamUrl = selectAudioStream(info.audioStreams, qualityPref)
-
-            if (targetStreamUrl.isNullOrBlank()) {
-                targetStreamUrl = info.videoStreams
-                    ?.filter { !it.url.isNullOrBlank() }
-                    ?.minByOrNull { it.bitrate }
-                    ?.url
-            }
-
-            if (targetStreamUrl.isNullOrBlank()) return@withContext null
-
-            val artworkUrl =
-                resolveSongArt(rawArtUri = null, songId = finalVideoId, type = "yt") ?: ""
+            val data = fetchOrAwaitExtraction(finalVideoId, qualityPref) ?: return@withContext null
 
             return@withContext Song(
                 id = "yt_$finalVideoId",
-                title = info.name ?: (originalTitle ?: "Unknown Track"),
-                artist = info.uploaderName ?: (originalArtist ?: "Unknown Artist"),
-                uri = targetStreamUrl,
-                artUri = artworkUrl,
-                duration = info.duration * 1000L,
+                title = if (data.title != "Unknown Track") data.title else (originalTitle ?: "YouTube Song"),
+                artist = if (data.artist != "Unknown Artist") data.artist else (originalArtist ?: "YouTube Artist"),
+                uri = data.streamUrl,
+                artUri = data.artworkUrl,
+                duration = data.durationMs,
                 isStreaming = true,
                 folderName = "YouTube Stream",
                 type = "yt"
@@ -244,11 +244,9 @@ class YouTubeAudioExtractor {
                     .filter { !isNonMusicContent(it.name ?: "", it.uploaderName ?: "") }
                     .map { item ->
                         val extractedId = item.url?.substringAfter("v=")?.substringBefore("&") ?: ""
-                        val finalId =
-                            if (extractedId.isNotBlank()) "yt_$extractedId" else item.name ?: ""
+                        val finalId = if (extractedId.isNotBlank()) "yt_$extractedId" else item.name ?: ""
                         val artworkUrl = if (extractedId.isNotBlank()) {
-                            resolveSongArt(rawArtUri = null, songId = extractedId, type = "yt")
-                                ?: ""
+                            resolveSongArt(rawArtUri = null, songId = extractedId, type = "yt") ?: ""
                         } else {
                             ""
                         }
