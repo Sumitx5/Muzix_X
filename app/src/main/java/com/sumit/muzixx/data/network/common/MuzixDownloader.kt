@@ -10,6 +10,7 @@ import java.io.IOException
 class MuzixDownloader private constructor(private val client: OkHttpClient) : Downloader() {
 
     companion object {
+        const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         @Volatile
         private var instance: MuzixDownloader? = null
 
@@ -39,8 +40,7 @@ class MuzixDownloader private constructor(private val client: OkHttpClient) : Do
             okHttpRequestBuilder.addHeader(key, values.joinToString(","))
         }
 
-        // Clean Anti-Spam Spoof Routing
-        okHttpRequestBuilder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+        okHttpRequestBuilder.header("User-Agent", USER_AGENT)
 
         if (method.equals("POST", ignoreCase = true)) {
             val content = body ?: ByteArray(0)
@@ -56,12 +56,11 @@ class MuzixDownloader private constructor(private val client: OkHttpClient) : Do
         val responseMessage = okHttpResponse.message
         val responseHeaders = okHttpResponse.headers.toMultimap()
 
-        // FIX: Read stream lines cleanly without loading full byte segments into memory strings at once
         val isHtmlOrJson = okHttpResponse.header("Content-Type")?.contains("stream") == false
         val responseBody = if (isHtmlOrJson) {
             okHttpResponse.body?.string() ?: ""
         } else {
-            "" // Keep payload description body empty for large video/audio raw binary requests to prevent OOM crashes
+            ""
         }
 
         return Response(responseCode, responseMessage, responseHeaders, responseBody, url)
