@@ -9,38 +9,50 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.sumit.muzixx.data.network.common.MuzixDownloader
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
 object MuzixCacheManager {
+    private const val CACHE_SIZE = 150 * 1024 * 1024L // 150MB
+    private const val CACHE_DIR_NAME = "muzixx_audio_cache"
+
+    @Volatile
     private var cacheInstance: SimpleCache? = null
 
-    // Allocate 150MB maximum space
-    private const val CACHE_SIZE = 150 * 1024 * 1024L
+    private val sharedHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     @Synchronized
     fun getCache(context: Context): SimpleCache {
         if (cacheInstance == null) {
-            val cacheDir = File(context.cacheDir, "muzixx_audio_cache")
+            val cacheDir = File(context.applicationContext.cacheDir, CACHE_DIR_NAME)
             val evictor = LeastRecentlyUsedCacheEvictor(CACHE_SIZE)
-            val databaseProvider = StandaloneDatabaseProvider(context)
+            val databaseProvider = StandaloneDatabaseProvider(context.applicationContext)
             cacheInstance = SimpleCache(cacheDir, evictor, databaseProvider)
         }
         return cacheInstance!!
     }
 
     fun createCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
-        val baseHttpClient = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
+        val httpDataSourceFactory = OkHttpDataSource.Factory(sharedHttpClient)
+            .setUserAgent(MuzixDownloader.USER_AGENT)
+            .setDefaultRequestProperties(
+                mapOf(
+                    "Referer" to "https://www.youtube.com/",
+                    "Origin" to "https://www.youtube.com"
+                )
+            )
 
-        val httpDataSourceFactory = OkHttpDataSource.Factory(baseHttpClient)
-            .setUserAgent("MuzixX/1.0")
+        val upstreamFactory = DefaultDataSource.Factory(context.applicationContext, httpDataSourceFactory)
 
-        val upstreamFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)

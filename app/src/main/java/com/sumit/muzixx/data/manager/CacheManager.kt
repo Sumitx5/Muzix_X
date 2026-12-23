@@ -25,8 +25,7 @@ class CacheManager(
         scope.launch(Dispatchers.IO) {
             try {
                 val simpleCache = MuzixCacheManager.getCache(context)
-                val keys = simpleCache.keys
-                keys.forEach { key ->
+                simpleCache.keys.toList().forEach { key ->
                     simpleCache.removeResource(key)
                 }
 
