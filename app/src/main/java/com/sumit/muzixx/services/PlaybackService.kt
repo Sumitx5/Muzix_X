@@ -2,8 +2,11 @@ package com.sumit.muzixx.services
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.audiofx.BassBoost
 import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
@@ -11,6 +14,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,10 +29,13 @@ import androidx.media3.session.SessionCommands
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.ListeningExecutorService
+import com.google.common.util.concurrent.MoreExecutors
 import com.sumit.muzixx.data.manager.PlaybackPersistenceManager
 import com.sumit.muzixx.data.manager.PlaylistController
 import com.sumit.muzixx.data.manager.SettingsManager
 import com.sumit.muzixx.data.model.Song
+import com.sumit.muzixx.data.songdata.SongThumbnail
 import com.sumit.muzixx.utils.LikeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +44,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 
 class PlaybackService : MediaSessionService() {
 
@@ -113,7 +121,6 @@ class PlaybackService : MediaSessionService() {
             }
 
             val customCommands = sessionCommandsBuilder.build()
-
             val customLayoutList = listOf(getLikeCommandButton())
 
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -257,6 +264,39 @@ class PlaybackService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
+    private fun createNotificationBitmapLoader(): BitmapLoader {
+        val executor: ListeningExecutorService =
+            MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
+
+        return object : BitmapLoader {
+            override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
+
+            override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
+                return executor.submit<Bitmap> {
+                    val raw = BitmapFactory.decodeByteArray(data, 0, data.size)
+                        ?: throw IllegalArgumentException("Could not decode notification artwork")
+                    SongThumbnail.centerCropToSquare(raw, SongThumbnail.Target.NOTIFICATION.sizePx)
+                }
+            }
+
+            override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+                val currentSongId = player.currentMediaItem?.mediaId.orEmpty()
+                val currentSongType = player.currentMediaItem?.mediaMetadata?.extras?.getString("type") ?: "local"
+
+                return executor.submit<Bitmap> {
+                    SongThumbnail.loadBitmap(
+                        context = this@PlaybackService,
+                        rawArtUri = uri.toString(),
+                        songId = currentSongId,
+                        type = currentSongType,
+                        target = SongThumbnail.Target.NOTIFICATION
+                    ) ?: throw IllegalArgumentException("Could not load artwork for $uri")
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         createChannel()
@@ -328,10 +368,9 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(callback)
+            .setBitmapLoader(createNotificationBitmapLoader())
             .build()
     }
-
-
 
     private fun getLikeCommandButton(): CommandButton {
         val currentMediaId = player.currentMediaItem?.mediaId
