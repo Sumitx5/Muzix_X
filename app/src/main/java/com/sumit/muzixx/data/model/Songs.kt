@@ -9,5 +9,5 @@ data class Song(
     val duration: Long,
     val isStreaming: Boolean,
     val folderName: String = "Unknown",
-    val type: String
+    val type: String = "local",
 )

@@ -3,9 +3,9 @@ package com.sumit.muzixx.data.manager
 import android.util.Log
 import com.sumit.muzixx.data.model.Song
 import com.sumit.muzixx.data.model.toSong
-import com.sumit.muzixx.data.network.JioSaavnApiService
-import com.sumit.muzixx.data.network.YouTubeAudioExtractor
-import com.sumit.muzixx.data.network.YouTubeMusicScraper
+import com.sumit.muzixx.data.network.saavn.JioSaavnApiService
+import com.sumit.muzixx.data.network.youtube.YouTubeAudioExtractor
+import com.sumit.muzixx.data.network.youtube.YouTubeMusicScraper
 
 class AutoplayManager(
     private val ytScraper: YouTubeMusicScraper,

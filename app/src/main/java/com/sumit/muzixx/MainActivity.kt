@@ -14,11 +14,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.*
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -36,24 +34,25 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
-import com.sumit.muzixx.data.fetchLocalSongs
+import com.sumit.muzixx.data.network.common.MuzixDownloader
+import com.sumit.muzixx.data.network.common.UpdateChecker
+import com.sumit.muzixx.data.userdata.fetchLocalSongs
 import com.sumit.muzixx.ui.components.MiniPlayer
 import com.sumit.muzixx.ui.components.MuzixBottomBar
 import com.sumit.muzixx.ui.components.UpdateDialog
 import com.sumit.muzixx.ui.screens.*
 import com.sumit.muzixx.ui.theme.MuzixXTheme
-import com.sumit.muzixx.viewmodel.MusicViewModel
-import com.sumit.muzixx.data.network.UpdateChecker
-import org.schabi.newpipe.extractor.NewPipe
-import okhttp3.OkHttpClient
-import com.sumit.muzixx.data.network.MuzixDownloader
+import com.sumit.muzixx.utils.AnimationUtil
 import com.sumit.muzixx.utils.YouTubeResolver
 import com.sumit.muzixx.viewmodel.AuthViewModel
+import com.sumit.muzixx.viewmodel.MusicViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import org.schabi.newpipe.extractor.NewPipe
 import kotlin.time.Duration.Companion.milliseconds
 
 @Suppress("DEPRECATION")
@@ -73,10 +72,15 @@ class MainActivity : ComponentActivity() {
 
         intent?.data?.let { uri -> handleIncomingDeepLink(uri) }
 
-        musicViewModel.initSettings()
-        musicViewModel.initStatsManager()
+        if (savedInstanceState == null) {
+            musicViewModel.initSettings()
+            musicViewModel.initStatsManager()
+        }
+
         musicViewModel.initMediaController {
-            musicViewModel.initStorage(skipSongRestoration = isProcessingDeepLink)
+            if (savedInstanceState == null) {
+                musicViewModel.initStorage(skipSongRestoration = isProcessingDeepLink)
+            }
         }
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -112,7 +116,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val selectedSong = musicViewModel.selectedSong
-                val isFullScreenView = currentScreen in setOf("Settings", "Integration", "ListenTogether", "Permissions", "Auth")
+                val isFullScreenView = currentScreen in AnimationUtil.subScreens
 
                 val view = androidx.compose.ui.platform.LocalView.current
                 if (!view.isInEditMode) {
@@ -135,14 +139,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = true) {
-                    if (showFullPlayer) {
-                        showFullPlayer = false
-                    } else if (currentScreen in setOf("Auth", "Settings", "Integration", "ListenTogether", "Permissions")) {
-                        currentScreen = "Profile"
-                    } else if (currentScreen != "Home") {
-                        currentScreen = "Home"
-                    } else {
-                        finish()
+                    when {
+                        showFullPlayer -> showFullPlayer = false
+                        currentScreen in AnimationUtil.subScreens -> currentScreen = "Profile"
+                        currentScreen != "Home" -> currentScreen = "Home"
+                        else -> finish()
                     }
                 }
 
@@ -168,11 +169,6 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        delay(200.milliseconds)
-                        musicViewModel.contentManager.loadJioSaavnHomeContent()
                     }
 
                     snapshotFlow { musicViewModel.settings.checkUpdatesOnStart }
@@ -216,50 +212,7 @@ class MainActivity : ComponentActivity() {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 AnimatedContent(
                                     targetState = currentScreen,
-                                    transitionSpec = {
-                                        val expressiveSpring = spring<androidx.compose.ui.unit.IntOffset>(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                        val fadeSpec = tween<Float>(durationMillis = 300)
-
-                                        val subScreens = setOf("Auth", "Settings", "Integration", "Permissions", "ListenTogether")
-
-                                        when (targetState) {
-                                            "Profile" if initialState in subScreens -> {
-                                                (slideInHorizontally(animationSpec = expressiveSpring, initialOffsetX = { -it }) + fadeIn(
-                                                    fadeSpec
-                                                )) togetherWith
-                                                        (slideOutHorizontally(
-                                                            animationSpec = expressiveSpring,
-                                                            targetOffsetX = { it }) + fadeOut(fadeSpec))
-                                            }
-                                            in subScreens -> {
-                                                (slideInHorizontally(animationSpec = expressiveSpring, initialOffsetX = { it }) + fadeIn(
-                                                    fadeSpec
-                                                )) togetherWith
-                                                        (slideOutHorizontally(
-                                                            animationSpec = expressiveSpring,
-                                                            targetOffsetX = { -it }) + fadeOut(fadeSpec))
-                                            }
-                                            "Home" -> {
-                                                (slideInHorizontally(animationSpec = expressiveSpring, initialOffsetX = { -it }) + fadeIn(
-                                                    fadeSpec
-                                                )) togetherWith
-                                                        (slideOutHorizontally(
-                                                            animationSpec = expressiveSpring,
-                                                            targetOffsetX = { it }) + fadeOut(fadeSpec))
-                                            }
-                                            else -> {
-                                                (slideInHorizontally(animationSpec = expressiveSpring, initialOffsetX = { it }) + fadeIn(
-                                                    fadeSpec
-                                                )) togetherWith
-                                                        (slideOutHorizontally(
-                                                            animationSpec = expressiveSpring,
-                                                            targetOffsetX = { -it }) + fadeOut(fadeSpec))
-                                            }
-                                        }
-                                    },
+                                    transitionSpec = AnimationUtil.screenTransition(),
                                     label = "CoreScreenNavigation"
                                 ) { screen ->
                                     when (screen) {
@@ -275,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                             authViewModel = authViewModel,
                                             onSettingsClick = { currentScreen = "Settings" },
                                             onIntegrationClick = { currentScreen = "Integration" },
-                                            onListenTogetherClick = { currentScreen = "ListenTogether" },
+                                            onListenTogetherClick = { /* Removed Temp */ },
                                             onPermClick = { currentScreen = "Permissions" },
                                             onAuthClick = { currentScreen = "Auth" },
                                             modifier = Modifier.fillMaxSize()
@@ -307,22 +260,13 @@ class MainActivity : ComponentActivity() {
 
                             AnimatedVisibility(
                                 visible = !isFullScreenView,
-                                enter = slideInVertically(
-                                    initialOffsetY = { it },
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
-                                ) + fadeIn(tween(200)),
-                                exit = slideOutVertically(
-                                    targetOffsetY = { it },
-                                    animationSpec = tween(150)
-                                ) + fadeOut(tween(150)),
+                                enter = AnimationUtil.bottomChromeEnter,
+                                exit = AnimationUtil.bottomChromeExit,
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             ) {
                                 val miniPlayerBottomPadding by animateDpAsState(
                                     targetValue = if (isBottomBarVisible) 4.dp else 12.dp,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    ),
+                                    animationSpec = AnimationUtil.expressiveDpSpring,
                                     label = "MiniPlayerPlacementAnimation"
                                 )
 
@@ -330,7 +274,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .navigationBarsPadding()
-                                        .padding(bottom = 4.dp)
+                                        .padding(bottom = 2.dp)
                                         .background(Color.Transparent)
                                 ) {
                                     if (selectedSong != null) {
@@ -349,11 +293,17 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
 
-                                    MuzixBottomBar(
-                                        currentScreen = currentScreen,
-                                        onTabSelected = { currentScreen = it },
-                                        visible = isBottomBarVisible
-                                    )
+                                    AnimatedVisibility(
+                                        visible = isBottomBarVisible,
+                                        enter = AnimationUtil.bottomBarEnter,
+                                        exit = AnimationUtil.bottomBarExit
+                                    ) {
+                                        MuzixBottomBar(
+                                            currentScreen = currentScreen,
+                                            onTabSelected = { currentScreen = it },
+                                            visible = true
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -361,14 +311,8 @@ class MainActivity : ComponentActivity() {
 
                     AnimatedVisibility(
                         visible = showFullPlayer,
-                        enter = slideInVertically(
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
-                            initialOffsetY = { it }
-                        ) + fadeIn(),
-                        exit = slideOutVertically(
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-                            targetOffsetY = { it }
-                        ) + fadeOut()
+                        enter = AnimationUtil.fullPlayerEnter,
+                        exit = AnimationUtil.fullPlayerExit
                     ) {
                         Box(
                             modifier = Modifier

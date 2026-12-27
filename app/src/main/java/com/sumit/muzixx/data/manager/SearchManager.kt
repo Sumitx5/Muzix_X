@@ -6,8 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.sumit.muzixx.data.model.Song
 import com.sumit.muzixx.data.model.toSong
-import com.sumit.muzixx.data.network.JioSaavnApiService
-import com.sumit.muzixx.data.network.YouTubeMusicScraper
+import com.sumit.muzixx.data.network.saavn.JioSaavnApiService
+import com.sumit.muzixx.data.network.youtube.YouTubeMusicScraper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -2,7 +2,7 @@ package com.sumit.muzixx.utils
 
 import android.util.Log
 import com.sumit.muzixx.data.model.Song
-import com.sumit.muzixx.data.network.YouTubeAudioExtractor
+import com.sumit.muzixx.data.network.youtube.YouTubeAudioExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

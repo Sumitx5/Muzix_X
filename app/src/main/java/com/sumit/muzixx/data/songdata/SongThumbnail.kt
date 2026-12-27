@@ -141,10 +141,6 @@ object SongThumbnail {
     }
 }
 
-// getter or Song Art
-fun getSongArt(song: Song?, highRes: Boolean = true): String? =
-    SongThumbnail.getUrl(song, if (highRes) SongThumbnail.Target.FULL_PLAYER else SongThumbnail.Target.LIST)
-
 fun resolveSongArt(
     rawArtUri: String?,
     songId: String = "",

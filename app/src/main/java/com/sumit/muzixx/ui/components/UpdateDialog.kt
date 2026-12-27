@@ -18,7 +18,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.sumit.muzixx.data.network.UpdateChecker
+import com.sumit.muzixx.data.network.common.UpdateChecker
 import com.sumit.muzixx.utils.glassEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -27,12 +27,15 @@ fun UpdateDialog() {
     if (UpdateChecker.showUpdateDialog) {
         val uriHandler = LocalUriHandler.current
 
-        val isUpToDate = !UpdateChecker.isUpdateChecking &&
+        val isChecking = UpdateChecker.isUpdateChecking
+        val isAvailable = !isChecking && UpdateChecker.isUpdateAvailable
+        val isUpToDate = !isChecking &&
+                !isAvailable &&
                 UpdateChecker.updateStatusMessage.contains("up to date", ignoreCase = true)
 
         BasicAlertDialog(
             onDismissRequest = {
-                if (!UpdateChecker.isUpdateChecking) UpdateChecker.dismissDialog()
+                if (!isChecking) UpdateChecker.dismissDialog()
             }
         ) {
             Box(
@@ -55,13 +58,14 @@ fun UpdateDialog() {
                 ) {
                     Text(
                         text = when {
-                            UpdateChecker.isUpdateChecking -> "Checking for updates..."
-                            isUpToDate -> "Already Updated"
-                            else -> if (UpdateChecker.latestTagName.isNotBlank()) {
+                            isChecking -> "Checking for updates..."
+                            isAvailable -> if (UpdateChecker.latestTagName.isNotBlank()) {
                                 "What's New in ${UpdateChecker.latestTagName}"
                             } else {
                                 "New Update Available!"
                             }
+                            isUpToDate -> "Already Updated"
+                            else -> "Update Check Failed"
                         },
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
@@ -69,14 +73,14 @@ fun UpdateDialog() {
                         modifier = Modifier.padding(bottom = 16.dp)
                     )
 
-                    if (UpdateChecker.isUpdateChecking) {
+                    if (isChecking) {
                         CircularProgressIndicator(
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(bottom = 16.dp)
                         )
                     }
 
-                    if (!UpdateChecker.isUpdateChecking && UpdateChecker.isUpdateAvailable && UpdateChecker.latestChangelogPoints.isNotEmpty()) {
+                    if (isAvailable && UpdateChecker.latestChangelogPoints.isNotEmpty()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -131,7 +135,7 @@ fun UpdateDialog() {
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!UpdateChecker.isUpdateChecking && !isUpToDate) {
+                        if (isAvailable) {
                             TextButton(
                                 onClick = { UpdateChecker.dismissDialog() },
                                 modifier = Modifier.padding(end = 8.dp)
@@ -141,23 +145,17 @@ fun UpdateDialog() {
                         }
 
                         when {
-                            UpdateChecker.isUpdateChecking -> {
+                            isChecking -> {
                                 Button(enabled = false, onClick = {}) {
                                     Text("Please wait...")
                                 }
                             }
-                            isUpToDate -> {
-                                Button(
-                                    onClick = { UpdateChecker.dismissDialog() }
-                                ) {
-                                    Text("OK")
-                                }
-                            }
-                            else -> {
+                            isAvailable -> {
                                 Button(
                                     onClick = {
                                         UpdateChecker.dismissDialog()
-                                        uriHandler.openUri("https://github.com/Sumit282698/Muzix_X/releases/latest")
+                                        // Make sure this matches GITHUB_USER in UpdateChecker.kt
+                                        uriHandler.openUri("https://github.com/Sumitx5/Muzix_X/releases/latest")
                                     }
                                 ) {
                                     Icon(
@@ -169,6 +167,11 @@ fun UpdateDialog() {
                                     Text("Download")
                                 }
                             }
+                            else -> {
+                                Button(onClick = { UpdateChecker.dismissDialog() }) {
+                                    Text("OK")
+                                }
+                            }
                         }
                     }
                 }
@@ -178,7 +181,7 @@ fun UpdateDialog() {
 }
 
 private fun parseMarkdownInline(text: String) = buildAnnotatedString {
-    val parts = text.split("*")
+    val parts = text.split("**")
     var isBold = false
     for (part in parts) {
         if (isBold) {

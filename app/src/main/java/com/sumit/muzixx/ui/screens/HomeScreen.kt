@@ -2,12 +2,6 @@ package com.sumit.muzixx.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Context
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,10 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,27 +30,15 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.sumit.muzixx.R
-import com.sumit.muzixx.data.model.SaavnCloudPlaylistObject
 import com.sumit.muzixx.data.model.Song
-import com.sumit.muzixx.data.network.UpdateChecker
+import com.sumit.muzixx.data.network.common.UpdateChecker
+import com.sumit.muzixx.data.songdata.SongThumbnail
 import com.sumit.muzixx.ui.components.MonthlyRecapBanner
 import com.sumit.muzixx.ui.components.MonthlyRecapDialog
 import com.sumit.muzixx.ui.components.RecapMaker
 import com.sumit.muzixx.utils.glassEffect
 import com.sumit.muzixx.viewmodel.AuthViewModel
 import com.sumit.muzixx.viewmodel.MusicViewModel
-import kotlinx.coroutines.launch
-
-private fun String?.toLowResArtUrl(): String? {
-    if (this == null) return null
-    return when {
-        contains("500x500") -> replace("500x500", "250x250")
-        contains("350x350") -> replace("350x350", "250x250")
-        contains("maxresdefault.jpg") -> replace("maxresdefault.jpg", "mqdefault.jpg")
-        contains("hqdefault.jpg") -> replace("hqdefault.jpg", "mqdefault.jpg")
-        else -> this
-    }
-}
 
 @SuppressLint("ConfigurationScreenWidthHeight")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,71 +61,65 @@ fun HomeScreen(
     val horizontalScreenPadding = 16.dp
     val dynamicCardWidth = (screenWidth - (horizontalScreenPadding * 2) - (itemHorizontalSpacing * 2)) / 3f
 
-    val currentUserName = remember(authViewModel.currentUser, viewModel.settings.userName) {
+    val currentUserName = remember(authViewModel.currentUser, viewModel.isSettingsInitialized()) {
         when {
-            authViewModel.currentUser?.displayName?.isNotBlank() == true -> authViewModel.currentUser?.displayName ?: "User"
+            authViewModel.currentUser?.displayName?.isNotBlank() == true ->
+                authViewModel.currentUser?.displayName ?: "User"
             viewModel.isSettingsInitialized() -> viewModel.settings.userName
             else -> "User"
         }
     }
-    val message = remember(currentUserName) {
+
+    val greetingMessage = remember(currentUserName) {
         listOf(
-            "Welcome back $currentUserName. Ready for some music?",
-            "Good to See You $currentUserName. Lets change the vibe!",
-            "$currentUserName, back for more beats?",
-            "$currentUserName! Step into your soundscape"
-        )
+            "Ready for some music?",
+            "Let's change the vibe!",
+            "Back for more beats?",
+            "Step into your soundscape."
+        ).random()
     }
 
-    val hindiHits = viewModel.contentManager.saavnHminiHits
-    val chuddyBuddies = viewModel.contentManager.saavnTrendingSongs
-    val baarish = viewModel.contentManager.saavnNewReleases
     val selectedSong = viewModel.selectedSong
-    val ytTrendingSongs = viewModel.contentManager.youtubeTrendingSongs
-    val recommendedSongs = viewModel.contentManager.recommendedSongs
-    val recentlyHeard = viewModel.recentlyPlayedSongs
-
-    LaunchedEffect(recentlyHeard.size) {
-        if (recentlyHeard.isNotEmpty()) {
-            viewModel.contentManager.fetchRecommendationsFromHistory(recentlyHeard)
-        }
-    }
-
-    var featured90sPlaylists by remember { mutableStateOf<List<SaavnCloudPlaylistObject>>(emptyList()) }
-    var romancePlaylists by remember { mutableStateOf<List<SaavnCloudPlaylistObject>>(emptyList()) }
-    var partyHitsPlaylists by remember { mutableStateOf<List<SaavnCloudPlaylistObject>>(emptyList()) }
-
-    var is90sLoading by remember { mutableStateOf(true) }
-    var isRomanceLoading by remember { mutableStateOf(true) }
-    var isPartyLoading by remember { mutableStateOf(true) }
-
     var showRecapDialog by remember { mutableStateOf(false) }
     var activeRecapMonth by remember { mutableStateOf("This Month") }
 
+    // Content Manager & History States
+    val content = viewModel.contentManager
+    val recentlyPlayed = viewModel.recentlyPlayedSongs
+    val topArtists = remember(viewModel.stats.artistPlayCountsState.value) {
+        viewModel.stats.artistPlayCountsState.value.entries
+            .sortedByDescending { it.value }
+            .take(3)
+            .map { it.key }
+    }
+
+    // Load YouTube General Feeds on launch
     LaunchedEffect(Unit) {
-        viewModel.contentManager.loadYouTubeTrendingSongs()
+        content.loadYouTubeGeneralFeeds()
+    }
 
-        launch {
-            is90sLoading = true
-            featured90sPlaylists = viewModel.contentManager.searchJioSaavnPlaylists("90s Hindi")
-            is90sLoading = false
-        }
-
-        launch {
-            isRomanceLoading = true
-            romancePlaylists = viewModel.contentManager.searchJioSaavnPlaylists("Romance")
-            isRomanceLoading = false
-        }
-
-        launch {
-            isPartyLoading = true
-            partyHitsPlaylists = viewModel.contentManager.searchJioSaavnPlaylists("Party Hits")
-            isPartyLoading = false
+    // Load YouTube Personalized Feeds when history is available
+    LaunchedEffect(recentlyPlayed.size, topArtists) {
+        if (recentlyPlayed.isNotEmpty()) {
+            content.loadYouTubePersonalizedFeeds(
+                history = recentlyPlayed,
+                topArtists = topArtists
+            )
         }
     }
 
-    BackHandler(viewModel.contentManager.currentCloudPlaylistName != null) {
-        viewModel.contentManager.closeCloudPlaylistDetails()
+    val playSmart: (List<Song>, Int) -> Unit = { list, index ->
+        val targetTrack = list.getOrNull(index)
+        if (targetTrack != null) {
+            when {
+                targetTrack.id.startsWith("yt_") ->
+                    viewModel.playYouTubeSong(list, index)
+                targetTrack.id.all { it.isDigit() } || targetTrack.isStreaming ->
+                    viewModel.playSaavnSong(list, index)
+                else ->
+                    viewModel.playLocalSong(list, index)
+            }
+        }
     }
 
     Box(
@@ -154,381 +127,198 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = remember { message.random() },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = 12.dp,
+                bottom = if (selectedSong != null) 128.dp else 88.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            // Header
+            item(key = "home_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Welcome back, $currentUserName",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = greetingMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Recap Banner
+            if (recapState.isReady) {
+                item(key = "monthly_recap_section") {
+                    MonthlyRecapBanner(
+                        context = context,
+                        accentColor = accentColor,
+                        onRecapClick = { monthLabel ->
+                            activeRecapMonth = monthLabel
+                            showRecapDialog = true
+                        }
+                    )
+                }
+            }
+
+            // Update Banner
+            if (isUpdateAvailable) {
+                item(key = "update_notification") {
+                    NotificationCard(
+                        title = "Update Available",
+                        description = "A new version of MuzixX is ready to download.",
+                        icon = Icons.Rounded.Notifications,
+                        onClick = { viewModel.triggerUpdateCheck() },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
+            // 1. Recommended for You (Compact 2-Column Grid)
+            if (content.recommendedForYou.isNotEmpty() || content.isRecommendedForYouLoading) {
+                item(key = "recommended_for_you") {
+                    SongSection(
+                        title = "Recommended for You",
+                        songs = content.recommendedForYou.take(6),
+                        isLoading = content.isRecommendedForYouLoading,
+                        cardWidth = dynamicCardWidth,
+                        isGrid = true,
+                        onClick = { index ->
+                            viewModel.playYouTubeSearchResultWithAutoplay(content.recommendedForYou, index)
+                        }
+                    )
+                }
+            }
+
+            // 2. Recently Played
+            if (recentlyPlayed.isNotEmpty()) {
+                item(key = "recently_played") {
+                    SongSection(
+                        title = "Recently Played",
+                        songs = recentlyPlayed,
+                        isLoading = false,
+                        cardWidth = dynamicCardWidth,
+                        onClick = { index -> playSmart(recentlyPlayed, index) }
+                    )
+                }
+            }
+
+            // 3. Recommended for Today
+            item(key = "recommended_for_today") {
+                SongSection(
+                    title = "Recommended for Today",
+                    songs = content.recommendedForToday,
+                    isLoading = content.isRecommendedForTodayLoading,
+                    cardWidth = dynamicCardWidth,
+                    onClick = { index ->
+                        viewModel.playYouTubeSearchResultWithAutoplay(content.recommendedForToday, index)
+                    }
                 )
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    bottom = if (selectedSong != null) 120.dp else 80.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
-            ) {
-                if (recapState.isReady){
-                    item(key = "monthly_recap_section") {
-                        MonthlyRecapBanner(
-                            context = context,
-                            accentColor = accentColor,
-                            onRecapClick = { monthLabel ->
-                                activeRecapMonth = monthLabel
-                                showRecapDialog = true
-                            }
-                        )
-                    }
-                }
-
-                if (isUpdateAvailable){
-                    item(key = "Update_Notification"){
-                        NotificationCard(
-                            title = "Update Notification",
-                            description = "New Update Available, Click to Download",
-                            icon = Icons.Rounded.Notifications,
-                            onClick = { viewModel.triggerUpdateCheck()},
+            // 4. Your Top Mixes
+            val mixes = content.topMixes.value
+            if (mixes.isNotEmpty() || content.isTopMixesLoading) {
+                item(key = "top_mixes") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Your Top Mixes",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
-                    }
-                }
+                        Spacer(Modifier.height(12.dp))
 
-                item(key = "song_recomends") {
-                    if (recommendedSongs.isNotEmpty()) {
-                        SongSection(
-                            title = "Recommended For You",
-                            songs = viewModel.contentManager.recommendedSongs,
-                            isLoading = viewModel.contentManager.isRecommendationsLoading,
-                            isGrid = true,
-                            cardWidth = dynamicCardWidth,
-                            onClick = { index ->
-                                viewModel.playYouTubeSearchResultWithAutoplay(recommendedSongs, index)
+                        if (content.isTopMixesLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = accentColor)
                             }
-                        )
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(
+                                    items = mixes,
+                                    key = { index, pair -> "mix_${index}_${pair.first}" }
+                                ) { _, (mixTitle, tracks) ->
+                                    SongCard(
+                                        song = tracks.first().copy(
+                                            title = mixTitle,
+                                            artist = "${tracks.size} tracks"
+                                        ),
+                                        cardWidth = dynamicCardWidth,
+                                        onClick = {
+                                            viewModel.playYouTubeSong(tracks, 0)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+            }
 
-                item(key = "trending_songs") {
+            // 5. New Releases for you
+            item(key = "new_releases_for_you") {
+                SongSection(
+                    title = "New Releases for you",
+                    songs = content.newReleasesForYou,
+                    isLoading = content.isNewReleasesLoading,
+                    cardWidth = dynamicCardWidth,
+                    onClick = { index ->
+                        viewModel.playYouTubeSearchResultWithAutoplay(content.newReleasesForYou, index)
+                    }
+                )
+            }
+
+            // 6. Based on Your Recent Listening
+            if (content.basedOnRecentListening.isNotEmpty() || content.isBasedOnRecentLoading) {
+                item(key = "based_on_recent_listening") {
                     SongSection(
-                        title = "Trending Today",
-                        songs = ytTrendingSongs,
-                        isLoading = viewModel.contentManager.isYouTubeTrendingLoading,
+                        title = "Based on Your Recent Listening",
+                        songs = content.basedOnRecentListening,
+                        isLoading = content.isBasedOnRecentLoading,
                         cardWidth = dynamicCardWidth,
                         onClick = { index ->
-                            viewModel.playYouTubeSearchResultWithAutoplay(ytTrendingSongs, index)
-                        }
-                    )
-                }
-
-                if (recentlyHeard.isNotEmpty()) {
-                    item(key = "recently_heard_songs") {
-                        SongSection(
-                            title = "Recently Played",
-                            songs = recentlyHeard,
-                            isLoading = false,
-                            cardWidth = dynamicCardWidth,
-                            onClick = { index ->
-                                val targetTrack = recentlyHeard[index]
-                                if (targetTrack.id.startsWith("yt_")) {
-                                    viewModel.playYouTubeSong(recentlyHeard, index)
-                                } else if (targetTrack.id.all { it.isDigit() } || targetTrack.isStreaming) {
-                                    viewModel.playSaavnSong(recentlyHeard, index)
-                                } else {
-                                    viewModel.playLocalSong(recentlyHeard, index)
-                                }
-                            }
-                        )
-                    }
-                }
-
-                item(key = "saavn_baarish") {
-                    SongSection(
-                        title = "Baarish Or Dance",
-                        songs = baarish,
-                        isLoading = viewModel.contentManager.isNewReleasesLoading,
-                        cardWidth = dynamicCardWidth,
-                        onClick = { index -> viewModel.playSaavnSong(baarish, index) }
-                    )
-                }
-
-                item(key = "hindi_hits") {
-                    SongSection(
-                        title = "Hindi: India Superhit's",
-                        songs = hindiHits,
-                        isLoading = viewModel.contentManager.isHindiHitLoading,
-                        cardWidth = dynamicCardWidth,
-                        onClick = { index -> viewModel.playSaavnSong(hindiHits, index) }
-                    )
-                }
-
-                item(key = "cloud_playlists_90") {
-                    CloudPlaylistSection(
-                        title = "Best of 90's Playlists",
-                        playlists = featured90sPlaylists,
-                        isLoading = is90sLoading,
-                        accentColor = accentColor,
-                        cardWidth = dynamicCardWidth,
-                        playlistId = { item -> item.id ?: "" },
-                        playlistTitle = { item -> item.name ?: "Cloud Playlist" },
-                        imageUrl = { item -> item.image?.lastOrNull()?.url },
-                        trackCount = { item -> item.songCount },
-                        onPlaylistClick = { id, name ->
-                            viewModel.contentManager.loadCloudPlaylistDetails(playlistId = id, playlistName = name)
-                        }
-                    )
-                }
-
-                item(key = "cloud_playlists_best_romance") {
-                    CloudPlaylistSection(
-                        title = "Best of Romance Playlists",
-                        playlists = romancePlaylists,
-                        isLoading = isRomanceLoading,
-                        accentColor = accentColor,
-                        cardWidth = dynamicCardWidth,
-                        playlistId = { item -> item.id ?: "" },
-                        playlistTitle = { item -> item.name ?: "Cloud Playlist" },
-                        imageUrl = { item -> item.image?.lastOrNull()?.url },
-                        trackCount = { item -> item.songCount },
-                        onPlaylistClick = { id, name ->
-                            viewModel.contentManager.loadCloudPlaylistDetails(playlistId = id, playlistName = name)
-                        }
-                    )
-                }
-
-                item(key = "saavn_buddies") {
-                    SongSection(
-                        title = "Chuddy Buddies",
-                        songs = chuddyBuddies,
-                        isLoading = viewModel.contentManager.isTrendingLoading,
-                        cardWidth = dynamicCardWidth,
-                        onClick = { index -> viewModel.playSaavnSong(chuddyBuddies, index) }
-                    )
-                }
-
-                item(key = "cloud_playlists_party") {
-                    CloudPlaylistSection(
-                        title = "Top Party Playlists",
-                        playlists = partyHitsPlaylists,
-                        isLoading = isPartyLoading,
-                        accentColor = accentColor,
-                        cardWidth = dynamicCardWidth,
-                        playlistId = { item -> item.id ?: "" },
-                        playlistTitle = { item -> item.name ?: "Cloud Playlist" },
-                        imageUrl = { item -> item.image?.lastOrNull()?.url },
-                        trackCount = { item -> item.songCount },
-                        onPlaylistClick = { id, name ->
-                            viewModel.contentManager.loadCloudPlaylistDetails(playlistId = id, playlistName = name)
+                            viewModel.playYouTubeSearchResultWithAutoplay(content.basedOnRecentListening, index)
                         }
                     )
                 }
             }
-        }
 
-        AnimatedVisibility(
-            visible = viewModel.contentManager.currentCloudPlaylistName != null,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-        ) {
-            val playlistName = viewModel.contentManager.currentCloudPlaylistName ?: ""
-            val playlistSongs = viewModel.contentManager.currentCloudPlaylistSongs
-            val headerCover = remember(playlistSongs) { playlistSongs.firstOrNull()?.artUri.toLowResArtUrl() }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { viewModel.contentManager.closeCloudPlaylistDetails() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
+            // 7. Party
+            item(key = "party_songs") {
+                SongSection(
+                    title = "Party",
+                    songs = content.partySongs,
+                    isLoading = content.isPartyLoading,
+                    cardWidth = dynamicCardWidth,
+                    onClick = { index ->
+                        viewModel.playYouTubeSearchResultWithAutoplay(content.partySongs, index)
                     }
-                    Text(
-                        text = "Cloud Playlist",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (viewModel.contentManager.isCloudPlaylistLoading) {
-                        CircularProgressIndicator(color = accentColor)
-                    } else if (playlistSongs.isEmpty()) {
-                        Text(
-                            text = "No tracks found inside this playlist.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = if (selectedSong != null) 120.dp else 80.dp)
-                        ) {
-                            item(key = "playlist_header") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(headerCover)
-                                            .size(200, 200)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = playlistName,
-                                        modifier = Modifier
-                                            .size(160.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentScale = ContentScale.Crop,
-                                        error = painterResource(R.drawable.default_music),
-                                        placeholder = painterResource(R.drawable.default_music)
-                                    )
-
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Text(
-                                        text = playlistName,
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "${playlistSongs.size} Songs",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Button(
-                                            onClick = { viewModel.playSaavnSong(playlistSongs.toList().shuffled(), 0) },
-                                            enabled = playlistSongs.isNotEmpty(),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = accentColor,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary
-                                            ),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Shuffle, "Shuffle", modifier = Modifier.size(20.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Shuffle", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                        }
-
-                                        Button(
-                                            onClick = { viewModel.playSaavnSong(playlistSongs.toList(), 0) },
-                                            enabled = playlistSongs.isNotEmpty(),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = accentColor,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary
-                                            ),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.PlayArrow, "Play All", modifier = Modifier.size(22.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Play All", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                }
-                            }
-
-                            itemsIndexed(
-                                items = playlistSongs,
-                                key = { _, song -> song.id }
-                            ) { index, song ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { viewModel.playSaavnSong(playlistSongs, index) }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${index + 1}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(28.dp)
-                                    )
-
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(song.artUri.toLowResArtUrl())
-                                            .size(80, 80)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = song.title,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Crop,
-                                        error = painterResource(R.drawable.default_music),
-                                        placeholder = painterResource(R.drawable.default_music)
-                                    )
-
-                                    Spacer(modifier = Modifier.width(12.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = song.title,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = song.artist,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                )
             }
         }
+
         if (showRecapDialog) {
             MonthlyRecapDialog(
                 viewModel = viewModel,
@@ -557,30 +347,27 @@ private fun NotificationCard(
             .clickable(onClick = onClick)
             .padding(16.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.Start
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .glassEffect(CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .glassEffect(CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
 
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
@@ -589,14 +376,13 @@ private fun NotificationCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 2.dp)
-            )
         }
     }
 }
@@ -711,27 +497,27 @@ private fun SongCompactChip(
     song: Song,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth()
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassEffect(shape)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .padding(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(8.dp)
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
-                    .data(song.artUri.toLowResArtUrl())
-                    .size(80, 80)
+                    .data(SongThumbnail.getUrl(song, SongThumbnail.Target.LIST))
+                    .size(SongThumbnail.Target.LIST.sizePx)
                     .crossfade(true)
                     .build(),
-                contentDescription = null,
+                contentDescription = song.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(10.dp)),
                 placeholder = painterResource(R.drawable.default_music),
                 error = painterResource(R.drawable.default_music)
             )
@@ -760,16 +546,16 @@ private fun SongCard(
     Column(
         modifier = Modifier
             .width(cardWidth)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
-                .data(song.artUri.toLowResArtUrl())
-                .size(120, 120)
+                .data(SongThumbnail.getUrl(song, SongThumbnail.Target.LIST))
+                .size(SongThumbnail.Target.LIST.sizePx)
                 .crossfade(true)
                 .build(),
-            contentDescription = null,
+            contentDescription = song.title,
             modifier = Modifier
                 .size(cardWidth)
                 .clip(RoundedCornerShape(16.dp))
@@ -814,13 +600,13 @@ fun CloudPlaylistCard(
     Column(
         modifier = modifier
             .width(cardWidth)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
-                .data(imageUrl.toLowResArtUrl())
-                .size(120, 120)
+                .data(SongThumbnail.resolveUrl(rawArtUri = imageUrl, type = "saavn", highRes = false))
+                .size(SongThumbnail.Target.LIST.sizePx)
                 .crossfade(true)
                 .build(),
             contentDescription = title,

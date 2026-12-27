@@ -1,6 +1,9 @@
 package com.sumit.muzixx.ui.screens
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
+import android.util.Base64
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -61,9 +64,11 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.sumit.muzixx.R
 import com.sumit.muzixx.data.model.RepeatMode
-import com.sumit.muzixx.data.network.AudioDownloader
-import com.sumit.muzixx.data.network.LyricsService
-import com.sumit.muzixx.data.network.SongLyrics
+import com.sumit.muzixx.data.model.Song
+import com.sumit.muzixx.data.network.common.AudioDownloader
+import com.sumit.muzixx.data.network.lyrics.LyricsService
+import com.sumit.muzixx.data.network.lyrics.SongLyrics
+import com.sumit.muzixx.data.songdata.SongThumbnail
 import com.sumit.muzixx.ui.components.EqualizerPage
 import com.sumit.muzixx.ui.components.LyricsDisplayMode
 import com.sumit.muzixx.ui.components.LyricsView
@@ -82,31 +87,21 @@ fun FullPlayerScreen(
     viewModel: MusicViewModel,
     onDismiss: () -> Unit
 ) {
+    // Variables & State --------------------
+
+    // Context & Coroutines
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Song & Playback Data
     val song = viewModel.selectedSong
-    val repeatMode = viewModel.currentRepeatMode
-    val accentColor = MaterialTheme.colorScheme.primary
-    val defaultAccent = MaterialTheme.colorScheme.surfaceContainerHighest
-    var dynamicAccentColor by remember { mutableStateOf(accentColor) }
-
-    val isLiked = viewModel.isSongLiked(song?.id)
-//    val isFloatingLyric = viewModel.settings.showLyrics
-
-    val animatedAccentColor by animateColorAsState(
-        targetValue = dynamicAccentColor,
-        animationSpec = tween(durationMillis = 600),
-        label = "DynamicThemeAccent"
-    )
-
-    val playPauseScale by animateFloatAsState(
-        targetValue = if (viewModel.isPlaying) 1.0f else 0.94f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "AlbumArtScale"
-    )
-
-    var showEqualizer by remember { mutableStateOf(false) }
     val currentSong = viewModel.selectedSong
-
+    val currentQueue = viewModel.currentPlaybackQueue
+    val repeatMode = viewModel.currentRepeatMode
+    val isLiked = viewModel.isSongLiked(song?.id)
+    val fullPlayerArtUrl = remember(song?.id, song?.artUri, song?.type) {
+        SongThumbnail.getUrl(song, SongThumbnail.Target.FULL_PLAYER)
+    }
     val userCreatedPlaylists by remember {
         derivedStateOf {
             viewModel.playlists.filter { playlist ->
@@ -116,73 +111,29 @@ fun FullPlayerScreen(
             }
         }
     }
+    // val isFloatingLyric = viewModel.settings.showLyrics
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
-    var showFullScreenLyrics by remember { mutableStateOf(false) }
-
-    var songLyrics by remember { mutableStateOf<SongLyrics?>(null) }
-    var isLyricsLoading by remember { mutableStateOf(false) }
-
-    LaunchedEffect(song?.id) {
-        if (song != null) {
-            isLyricsLoading = true
-            songLyrics = LyricsService.fetchLyrics(
-                trackName = song.title,
-                artistName = song.artist,
-                durationSeconds = if (song.duration > 0) song.duration / 1000L else null
-            )
-            isLyricsLoading = false
-        }
-    }
-
-    LaunchedEffect(song?.artUri) {
-        if (song?.artUri != null) {
-            withContext(Dispatchers.IO) {
-                try {
-                    val loader = ImageLoader(context)
-                    val request = ImageRequest.Builder(context)
-                        .data(song.artUri)
-                        .allowHardware(false)
-                        .build()
-
-                    val result = loader.execute(request)
-                    if (result is SuccessResult) {
-                        val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
-                        bitmap?.let { bmp ->
-                            val palette = Palette.from(bmp).generate()
-                            val rgb = palette.getDarkVibrantColor(
-                                palette.getDominantColor(defaultAccent.hashCode())
-                            )
-                            dynamicAccentColor = Color(rgb)
-                        }
-                    }
-                } catch (_: Exception) {
-                    dynamicAccentColor = defaultAccent
-                }
-            }
-        } else {
-            dynamicAccentColor = defaultAccent
-        }
-    }
-
-    val currentQueue = viewModel.currentPlaybackQueue
-
-    var isDraggingSlider by remember { mutableStateOf(false) }
-    var localSliderPosition by remember { mutableFloatStateOf(0f) }
-    val sliderValue = if (isDraggingSlider) localSliderPosition else viewModel.currentPosition.toFloat()
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showQueueSheet by remember { mutableStateOf(false) }
-    var showOptionsMenu by remember { mutableStateOf(false) }
-    var navigateToAboutSong by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
-    var showPlaylistDialog by remember { mutableStateOf(false) }
-
+    // Theme & Colors
+    val accentColor = MaterialTheme.colorScheme.primary
+    val defaultAccent = MaterialTheme.colorScheme.surfaceContainerHighest
     val customLightGrey = MaterialTheme.colorScheme.onSurfaceVariant
+    var dynamicAccentColor by remember { mutableStateOf(accentColor) }
 
+    // Dismiss Drag Gesture State
     var rawOffsetY by remember { mutableFloatStateOf(0f) }
     var isGestureActive by remember { mutableStateOf(false) }
 
+    // Animations
+    val animatedAccentColor by animateColorAsState(
+        targetValue = dynamicAccentColor,
+        animationSpec = tween(durationMillis = 600),
+        label = "DynamicThemeAccent"
+    )
+    val playPauseScale by animateFloatAsState(
+        targetValue = if (viewModel.isPlaying) 1.0f else 0.94f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "AlbumArtScale"
+    )
     val animatedOffset by animateIntOffsetAsState(
         targetValue = if (isGestureActive) {
             IntOffset(0, rawOffsetY.roundToInt().coerceAtLeast(0))
@@ -196,6 +147,49 @@ fun FullPlayerScreen(
         label = "PlayerSpringDismiss"
     )
 
+    // Pager & Sheet State
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    // Dialogs, Sheets & Navigation Visibility
+    var showEqualizer by remember { mutableStateOf(false) }
+    var showFullScreenLyrics by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
+    var showPlaylistDialog by remember { mutableStateOf(false) }
+    var navigateToAboutSong by remember { mutableStateOf(false) }
+
+    // Lyrics State
+    var songLyrics by remember { mutableStateOf<SongLyrics?>(null) }
+    var isLyricsLoading by remember { mutableStateOf(false) }
+
+    // Seek Bar / Slider State
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var localSliderPosition by remember { mutableFloatStateOf(0f) }
+    val sliderValue = if (isDraggingSlider) localSliderPosition else viewModel.currentPosition.toFloat()
+
+    // Side Effects --------------------
+    LaunchedEffect(song?.id) {
+        if (song != null) {
+            isLyricsLoading = true
+            songLyrics = LyricsService.fetchLyrics(
+                trackName = song.title,
+                artistName = song.artist,
+                durationSeconds = if (song.duration > 0) song.duration / 1000L else null
+            )
+            isLyricsLoading = false
+        }
+    }
+
+    LaunchedEffect(fullPlayerArtUrl) {
+        dynamicAccentColor = if (fullPlayerArtUrl != null) {
+            extractDynamicAccentColor(context, fullPlayerArtUrl, defaultAccent)
+        } else {
+            defaultAccent
+        }
+    }
+
+    // Composable UI --------------------
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -226,8 +220,9 @@ fun FullPlayerScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        animatedAccentColor.copy(alpha = 0.45f),
-                        animatedAccentColor.copy(alpha = 0.15f),
+                        animatedAccentColor.copy(alpha = 0.60f),
+                        animatedAccentColor.copy(alpha = 0.40f),
+                        animatedAccentColor.copy(alpha = 0.20f),
                         Color.Transparent
                     ),
                     endY = 1600f
@@ -243,6 +238,7 @@ fun FullPlayerScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
+            // Drag handle
             Box(
                 modifier = Modifier
                     .padding(top = 4.dp, bottom = 12.dp)
@@ -252,6 +248,7 @@ fun FullPlayerScreen(
                     .glassEffect(RoundedCornerShape(16.dp))
             )
 
+            // Artwork & Lyrics Pager
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -271,7 +268,7 @@ fun FullPlayerScreen(
                                 .scale(playPauseScale)
                         ) {
                             AsyncImage(
-                                model = song?.artUri,
+                                model = fullPlayerArtUrl,
                                 contentDescription = "Album Art",
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -372,30 +369,7 @@ fun FullPlayerScreen(
                                             text = { Text("Share", fontWeight = FontWeight.Medium) },
                                             onClick = {
                                                 showOptionsMenu = false
-                                                currentSong.let { songItem ->
-                                                    val shortArt =
-                                                        if (songItem.type == "yt") "" else songItem.artUri?.substringAfter(
-                                                            "c.saavncdn.com/",
-                                                            songItem.artUri
-                                                        ) ?: ""
-                                                    val compactData =
-                                                        """{"i":"${songItem.id}","t":"${songItem.title}","a":"${songItem.artist}","r":"$shortArt"}"""
-                                                    val encodedPayload = android.util.Base64.encodeToString(
-                                                        compactData.toByteArray(Charsets.UTF_8),
-                                                        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
-                                                    )
-                                                    val shareUrl = "https://muzixx1.github.io/MuzixX/share?p=$encodedPayload"
-                                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                        type = "text/plain"
-                                                        putExtra(
-                                                            android.content.Intent.EXTRA_TEXT,
-                                                            "🎵 Hear *${songItem.title}* on MuzixX:\n\n$shareUrl"
-                                                        )
-                                                    }
-                                                    context.startActivity(
-                                                        android.content.Intent.createChooser(shareIntent, "Share Track Via")
-                                                    )
-                                                }
+                                                shareSong(context, currentSong)
                                             },
                                             leadingIcon = {
                                                 Icon(Icons.Rounded.Share, contentDescription = null)
@@ -430,7 +404,9 @@ fun FullPlayerScreen(
 
             // Title & Metadata
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -478,7 +454,9 @@ fun FullPlayerScreen(
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
@@ -504,7 +482,9 @@ fun FullPlayerScreen(
             ) {
                 IconButton(
                     onClick = { viewModel.playPrevious() },
-                    modifier = Modifier.size(56.dp).glassEffect(RoundedCornerShape(16.dp))
+                    modifier = Modifier
+                        .size(56.dp)
+                        .glassEffect(RoundedCornerShape(16.dp))
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
@@ -562,7 +542,9 @@ fun FullPlayerScreen(
             ) {
                 IconButton(
                     onClick = { viewModel.toggleRepeatMode() },
-                    modifier = Modifier.size(48.dp).glassEffect(CircleShape)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .glassEffect(CircleShape)
                 ) {
                     val icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
                     val tint = when (repeatMode) {
@@ -782,7 +764,7 @@ fun FullPlayerScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AsyncImage(
-                                    model = queueSong.artUri,
+                                    model = SongThumbnail.getUrl(queueSong, SongThumbnail.Target.LIST),
                                     contentDescription = null,
                                     modifier = Modifier
                                         .size(50.dp)
@@ -820,4 +802,54 @@ fun FullPlayerScreen(
             }
         }
     }
+}
+
+// Helper Functions --------------------------
+
+private suspend fun extractDynamicAccentColor(
+    context: Context,
+    artUrl: String,
+    defaultAccent: Color
+): Color = withContext(Dispatchers.IO) {
+    try {
+        val loader = ImageLoader(context)
+        val request = ImageRequest.Builder(context)
+            .data(artUrl)
+            .allowHardware(false)
+            .build()
+
+        val result = loader.execute(request)
+        if (result is SuccessResult) {
+            val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
+            bitmap?.let { bmp ->
+                val palette = Palette.from(bmp).generate()
+                val rgb = palette.getDarkVibrantColor(
+                    palette.getDominantColor(defaultAccent.hashCode())
+                )
+                return@withContext Color(rgb)
+            }
+        }
+        defaultAccent
+    } catch (_: Exception) {
+        defaultAccent
+    }
+}
+
+private fun shareSong(context: Context, songItem: Song) {
+    val shortArt = if (songItem.type == "yt") {
+        ""
+    } else {
+        songItem.artUri?.substringAfter("c.saavncdn.com/", songItem.artUri) ?: ""
+    }
+    val compactData = """{"i":"${songItem.id}","t":"${songItem.title}","a":"${songItem.artist}","r":"$shortArt"}"""
+    val encodedPayload = Base64.encodeToString(
+        compactData.toByteArray(Charsets.UTF_8),
+        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+    )
+    val shareUrl = "https://muzixx1.github.io/MuzixX/share?p=$encodedPayload"
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, "🎵 Hear *${songItem.title}* on MuzixX:\n\n$shareUrl")
+    }
+    context.startActivity(Intent.createChooser(shareIntent, "Share Track Via"))
 }

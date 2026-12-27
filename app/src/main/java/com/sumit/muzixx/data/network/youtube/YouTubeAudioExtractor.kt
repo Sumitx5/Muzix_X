@@ -217,6 +217,14 @@ class YouTubeAudioExtractor {
         }
     }
 
+    fun invalidate(videoId: String) {
+        val sanitizedId = sanitizeId(videoId)
+        if (sanitizedId.isNotBlank()) {
+            preloadedStreamCache.remove(sanitizedId)
+            Log.d(TAG, "[CACHE EVICT] Removed stale stream for: $sanitizedId")
+        }
+    }
+
     fun clearPreloadCache() {
         Log.d(TAG, "Flashing cache clean due to quality setting change or threshold.")
         preloadedStreamCache.clear()

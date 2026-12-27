@@ -11,12 +11,12 @@ import androidx.lifecycle.viewModelScope
 import com.sumit.muzixx.data.manager.*
 import com.sumit.muzixx.data.model.Playlist
 import com.sumit.muzixx.data.model.Song
-import com.sumit.muzixx.data.network.JioSaavnApiService
-import com.sumit.muzixx.data.network.SpotifyImporter
-import com.sumit.muzixx.data.network.YouTubePlaylistImporter
-import com.sumit.muzixx.data.network.UpdateChecker
-import com.sumit.muzixx.data.network.YouTubeAudioExtractor
-import com.sumit.muzixx.data.network.YouTubeMusicScraper
+import com.sumit.muzixx.data.network.saavn.JioSaavnApiService
+import com.sumit.muzixx.data.network.spotify.SpotifyImporter
+import com.sumit.muzixx.data.network.youtube.YouTubePlaylistImporter
+import com.sumit.muzixx.data.network.common.UpdateChecker
+import com.sumit.muzixx.data.network.youtube.YouTubeAudioExtractor
+import com.sumit.muzixx.data.network.youtube.YouTubeMusicScraper
 import com.sumit.muzixx.data.repository.PlaybackStatsRepository
 import com.sumit.muzixx.data.repository.SettingsRepository
 import com.sumit.muzixx.utils.LikeManager
@@ -29,7 +29,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val context get() = getApplication<Application>().applicationContext
 
-    //Manager
+    // Offline Recap tracking
+    private var lastTrackedSong: Song? = null
+    private var lastTrackStartTimeMs: Long = 0L
+
+    // Manager
     val mediaStateHolder by lazy { MediaStateHolder(viewModelScope) }
     private val ytScraper = YouTubeMusicScraper()
     private val ytExtractor = YouTubeAudioExtractor()
@@ -80,7 +84,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    //Player States
+    // Player States
     val isPlaying get() = playerController.isPlaying
     val selectedSong get() = playerController.selectedSong
     val currentPosition get() = mediaStateHolder.currentPosition
@@ -90,7 +94,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val activePlaylistIndex get() = playerController.activePlaylistIndex
     val activePlaybackQueue get() = playerController.activePlaybackQueue
 
-    //Player Controller
+    // Player Controller
     private val playerController by lazy {
         PlayerController(
             scope = viewModelScope,
@@ -100,12 +104,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             },
             onPlaybackStopped = {
                 saveCurrentPlaybackPosition()
-                saveQueueState()
                 if (::stats.isInitialized) stats.stopPlaybackTimer()
                 mediaStateHolder.stopTracking()
             },
             onTrackSwitched = { switchedSong ->
-                if (::stats.isInitialized) stats.incrementSongsHeardCount()
+                if (::stats.isInitialized) {
+                    flushCurrentRecap()
+                    lastTrackedSong = switchedSong
+                    lastTrackStartTimeMs = System.currentTimeMillis()
+                    stats.incrementSongsHeardCount()
+                }
 
                 persistenceManager?.saveLastPlayedSong(switchedSong)
                 saveQueueState()
@@ -132,6 +140,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     null
                 }
             },
+            invalidateYouTubeStream = { videoId ->
+                ytExtractor.invalidate(videoId)
+            },
+            clearPreloadCacheIfFull = {
+                ytExtractor.clearPreloadCacheIfFull()
+            },
             jioSaavnApiService = jioSaavnApiService,
             getAudioQualityPreference = { if (isSettingsInitialized()) settings.audioQuality else "320kbps" },
             getStreamWifiOnlyPreference = { if (isSettingsInitialized()) settings.streamWifiOnly else false }
@@ -141,19 +155,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     var currentPlaybackQueue by mutableStateOf<List<Song>>(emptyList())
         private set
 
-    //Local Music & Recently Played Songs
+    // Local Music & Recently Played Songs
     val songs = mutableStateListOf<Song>()
     val recentlyPlayedSongs = mutableStateListOf<Song>()
     var isLocalSongsLoading by mutableStateOf(false)
         private set
 
-    //Playlist Delegation
+    // Playlist Delegation
     val playlists get() = playlistController.playlists
     var selectedPlaylist: Playlist?
         get() = playlistController.selectedPlaylist
         set(value) { playlistController.selectedPlaylist = value }
 
-    //Initializations
+    // Initializations
     fun initSettings() {
         if (!::settings.isInitialized) settings = SettingsRepository(context, viewModelScope)
     }
@@ -237,6 +251,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun flushCurrentRecap() {
+        val prev = lastTrackedSong ?: return
+        val elapsedSec = ((System.currentTimeMillis() - lastTrackStartTimeMs) / 1000L).coerceAtLeast(0L)
+        if (elapsedSec > 0L) {
+            stats.recordSongRecap(
+                songId = prev.id,
+                title = prev.title,
+                artist = prev.artist,
+                listenedSeconds = elapsedSec,
+                countAsPlay = elapsedSec >= 30L
+            )
+        }
+    }
+
     fun saveQueueState() {
         val queue = playerController.activePlaybackQueue.ifEmpty { currentPlaybackQueue }
         if (queue.isNotEmpty()) {
@@ -300,7 +328,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    //Playback Controls
+    // Playback Controls
     fun playMusicCollection(songList: List<Song>, startIndex: Int) {
         if (songList.isEmpty() || startIndex !in songList.indices) return
         playerController.submitQueueToPlayer(songList, startIndex)
@@ -400,7 +428,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleRepeatMode() = playerController.cycleRepeatMode()
 
-    //Equalizer Controls
+    // Equalizer Controls
     fun setEqualizerPresetLive(presetIndex: Short) {
         if (isSettingsInitialized()) {
             settings.updateEqPresetIndex(presetIndex.toInt()) { playerController.setEqualizerPreset(it) }
@@ -457,7 +485,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    //Playlist Management
+    // Playlist Management
     fun createPlaylist(name: String, initialSongs: List<Song> = emptyList()): Playlist? {
         val createdPlaylist = playlistController.createCustomPlaylist(name) ?: return null
         initialSongs.forEach { song ->
@@ -472,7 +500,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun renamePlaylist(playlistId: String, newName: String) = playlistController.renamePlaylist(playlistId, newName)
     fun deletePlaylist(playlistId: String) = playlistController.deletePlaylist(playlistId)
 
-    //Like helpers
+    // Like helpers
     fun isSongLiked(songId: String?): Boolean = likeManager.isSongLiked(songId)
     fun toggleLike(song: Song?): Boolean = likeManager.toggleLike(song)
 
@@ -484,9 +512,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        if (::stats.isInitialized) {
+            flushCurrentRecap()
+            stats.stopPlaybackTimer()
+        }
         saveCurrentPlaybackPosition()
-        saveQueueState()
-        if (::stats.isInitialized) stats.stopPlaybackTimer()
         playerController.release()
     }
 }

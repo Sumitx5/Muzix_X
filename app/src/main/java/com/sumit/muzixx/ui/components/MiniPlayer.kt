@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.sumit.muzixx.R
 import com.sumit.muzixx.data.model.Song
+import com.sumit.muzixx.data.songdata.SongThumbnail
 import com.sumit.muzixx.utils.glassEffect
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -43,6 +44,7 @@ fun MiniPlayer(
     val accentColor = MaterialTheme.colorScheme.primary
     val onContainerColor = MaterialTheme.colorScheme.onSurface
     val onContainerVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val playerShape = RoundedCornerShape(26.dp)
 
     Row(
         modifier = modifier
@@ -50,18 +52,18 @@ fun MiniPlayer(
             .fillMaxWidth()
             .shadow(
                 elevation = 24.dp,
-                shape = RoundedCornerShape(20.dp),
+                shape = playerShape,
                 clip = false,
                 ambientColor = Color.Black.copy(alpha = 0.2f),
                 spotColor = Color.Black.copy(alpha = 0.35f)
             )
-            .glassEffect(shape = RoundedCornerShape(20.dp))
+            .glassEffect(shape = playerShape)
             .clickable { onMiniPlayerClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = song.artUri,
+            model = SongThumbnail.getUrl(song, SongThumbnail.Target.MINI_PLAYER),
             contentDescription = "Mini Player Album Art",
             modifier = Modifier
                 .size(46.dp)

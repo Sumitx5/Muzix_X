@@ -29,7 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sumit.muzixx.data.network.SongLyrics
+import com.sumit.muzixx.data.network.lyrics.SongLyrics
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 

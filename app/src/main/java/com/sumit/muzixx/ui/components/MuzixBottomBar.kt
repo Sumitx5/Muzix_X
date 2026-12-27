@@ -33,7 +33,7 @@ fun MuzixBottomBar(
     modifier: Modifier = Modifier,
     visible: Boolean = true
 ) {
-//    val barShape = RoundedCornerShape(20.dp)
+    val barShape = RoundedCornerShape(26.dp)
 
     AnimatedVisibility(
         visible = visible,
@@ -51,13 +51,13 @@ fun MuzixBottomBar(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .glassEffect(shape = CircleShape)
+                    .glassEffect(shape = barShape)
             )
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -132,7 +132,7 @@ private fun MuzixCapsuleItem(
                 imageVector = icon,
                 contentDescription = "Items",
                 tint = contentColor,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(34.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
         }

@@ -52,12 +52,16 @@ class RecapMaker {
 
     fun checkRecapAvailability(): RecapState {
         val calendar = Calendar.getInstance()
+        val currentMonth = calendar.get(Calendar.MONTH)
         val currentDay = calendar.get(Calendar.DAY_OF_MONTH)
         val lastDay = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
         val monthLabel = calendar.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.getDefault()) ?: "Month"
 
+        val isDecember = (currentMonth == Calendar.DECEMBER)
+        val isLastDayOfMonth = (currentDay == lastDay)
+
         return RecapState(
-            isReady = (currentDay == lastDay),
+            isReady = isDecember || isLastDayOfMonth,
             monthLabel = monthLabel
         )
     }
@@ -67,25 +71,30 @@ class RecapMaker {
         val monthlyHours = (monthlyPlaySeconds / 3600).toInt()
         val monthlySongs = viewModel.stats.monthlySongsHeardState.intValue
 
+        val topArtistPairs = viewModel.stats.artistPlayCountsState.value.entries
+            .sortedByDescending { it.value }
+            .take(4)
+            .map { (artist, count) -> artist to "$count plays" }
+            .ifEmpty { listOf("No data yet" to "0 plays") }
+
+        val topSongPairs = viewModel.stats.songPlayCountsState.value.entries
+            .sortedByDescending { it.value }
+            .take(4)
+            .map { (songId, count) -> songId to "$count plays" }
+            .ifEmpty { listOf("No data yet" to "0 plays") }
+
+        val topTrackTitle = topSongPairs.firstOrNull()?.first ?: "Unavailable This Month"
+        val topTrackArtist = topArtistPairs.firstOrNull()?.first ?: "Unavailable This Month"
+
         return MonthlyRecapData(
             monthName = monthLabel,
             totalHours = monthlyHours,
             totalSongs = monthlySongs,
-            topGenre = "Unavailable This Month",
-            topTrackTitle = "Unavailable This Month",
-            topTrackArtist = "Unavailable This Month",
-            topArtists = listOf(
-                "Unavailable This Month" to "0 plays",
-                "Unavailable This Month" to "0 plays",
-                "Unavailable This Month" to "0 plays",
-                "Unavailable This Month" to "0 plays"
-            ),
-            topTracks = listOf(
-                "None" to "Unavailable",
-                "None" to "Unavailable",
-                "None" to "Unavailable",
-                "None" to "Unavailable"
-            )
+            topGenre = "Offline Stats",
+            topTrackTitle = topTrackTitle,
+            topTrackArtist = topTrackArtist,
+            topArtists = topArtistPairs,
+            topTracks = topSongPairs
         )
     }
 }
