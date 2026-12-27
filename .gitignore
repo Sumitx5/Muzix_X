@@ -1,15 +1,49 @@
-*.iml
-.gradle
+# --- Built application files & APKs ---
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# --- Gradle & Build outputs ---
+.gradle/
+/build
+app/build/
+/captures
+.externalNativeBuild
+.cxx
+
+# --- Local configuration & SDK paths ---
 /local.properties
+local.properties
+*.local.properties
+
+# --- Secrets, API keys & Signing keystores (CONFIDENTIAL) ---
+*.jks
+*.keystore
+keystore.properties
+key.properties
+secrets.properties
+.env
+.env.*
+app/google-services.json
+google-services.json
+
+# --- Android Studio / IntelliJ IDEA ---
+*.iml
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
+
+# --- Logs & Crash dumps ---
+*.log
+*.hprof
+hs_err_pid*
+
+# --- OS generated files ---
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+Thumbs.db
+desktop.ini
