@@ -1,6 +1,9 @@
 # <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/app/src/main/ic_launcher-playstore.png" width="48" valign="middle"> Muzix X
 
 
+> [!TIP]
+> Update Comming after 20th December. currently busy in some stuff
+
 An elegant, high-performance Android music streaming and local playback application built entirely with Jetpack Compose and Material 3 design principles.
 
 [![Github All Releases](https://img.shields.io/github/downloads/sumit282698/Muzix_X/total.svg?style=flat-square)](https://github.com/sumitx5/Muzix_X/releases)
@@ -23,9 +26,10 @@ An elegant, high-performance Android music streaming and local playback applicat
 
 ## App Screenshots
 
+Updated on 1.3.9
 | Home Screen & Discovery | Active Player UI | Profile Screen |
 | :---: | :---: | :---: |
-| <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/Screenshots/home.jpg" width="280"> | <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/Screenshots/player.jpg" width="280"> | <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/Screenshots/profile.jpg" width="280"> |
+| <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/Screenshots/screenshot1.jpg" width="280"> | <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/Screenshots/screenshot2.jpg" width="280"> | <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/Screenshots/screenshot3.jpg" width="280"> |
 
 ---
 
@@ -58,4 +62,5 @@ The Build Below May Contain Some Phone Breaking Bugs:
 * **Visual Assets:** App Branding & Icon beautifully designed by **Vishal**.
 
 ## Git Diagram By [Gitdiagram](https://Gitdiagram.com)
+Updated on 1.3.6
 <img src="https://raw.githubusercontent.com/sumit282698/Muzix_X/master/diagram.png">
